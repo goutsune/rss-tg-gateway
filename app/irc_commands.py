@@ -26,7 +26,7 @@ HELP = [
   'autojoin [never|mentions|on_event]: show or set when a chat message joins you to its '
   'channel; mentions covers replies to you too, a parted channel waits for your JOIN',
   'idjoin <id>: join a chat by the id or t.me/c/ link copied from Telegram',
-  'R or О partial|body: reply to a recent message containing partial, R1, R2... pick a match',
+  'R or О partial: body: reply to a recent message containing partial, R1, R2... pick a match',
   'r or о [alias:] body: reply to the latest message of alias, of the peer in private chats',
   'h [n]: messages here you have not read yet, or the last n',
   'forums [#chat]: forum channels of a chat, the current one by default',
@@ -147,7 +147,7 @@ async def cmd_flush(connection, context, rest):
 
 
 async def cmd_reply_search(connection, context, rest):
-  partial, _, body = rest.partition('|')
+  partial, _, body = rest.partition(':')
   partial, body = slugify(partial), body.strip()
   recent = connection.factory.recent[context.id]
   matches = [m for m in reversed(recent) if partial in slugify(m.text)]
