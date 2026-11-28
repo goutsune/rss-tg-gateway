@@ -21,13 +21,16 @@ from twisted.words.protocols import irc as irc_protocol
 
 import config, irc_commands, irc_message
 from irc_helpers import (
-  SERVER, Autojoin, RecentMessage, find_peer, format_edit, format_multiline_msg,
-  incoming_mentions, irc_name, iter_text_lines, outgoing_mention, peer_hostmask, render_forward,
-  render_link_preview, render_media, render_reply)
-from models import Peer, PeerKind
+  SERVER, Autojoin, RecentMessage,
+  format_edit, format_multiline_msg,
+  render_forward,
+  render_link_preview,
+  render_media,
+  render_reply,
+  find_peer, incoming_mentions, irc_name,
+  iter_text_lines, outgoing_mention, peer_hostmask)
 
-ADMIN_PARTICIPANTS = (
-  ChannelParticipantAdmin, ChannelParticipantCreator, ChatParticipantAdmin, ChatParticipantCreator)
+from models import Peer, PeerKind
 
 
 class IRCConnection(LineOnlyReceiver):
@@ -91,7 +94,7 @@ class IRCConnection(LineOnlyReceiver):
 
   @property
   def hostmask(self):
-    return f'{self.nick}!{self.user}@{SERVER}'
+    return f'{self.nick + "!" if self.nick else ""}{self.user}@{SERVER}'
 
   def send(self, command, *params, prefix=None, tags=None):
     self.sendLine(irc_message.encode(command, *params, prefix=prefix, tags=tags).encode())
@@ -120,44 +123,54 @@ class IRCConnection(LineOnlyReceiver):
 
   async def join_chat(self, peer):
     channel = irc_name(peer)
+
     if peer.kind == PeerKind.FORUM:
       chat = peer.chat
       topic = f'{chat.display_name} // {peer.display_name}'
     else:
       chat = peer
       topic = await self.factory.chat_topic(chat)
-    session = self.factory.session
-    members, admins = {}, set()
+
+    members = {}
+    admins = set()
     try:
-      participants = await session.client.get_participants(chat.telegram_peer)
+      participants = await self.factory.session.client.get_participants(chat.telegram_peer)
     except RPCError as e:
       self.send('NOTICE', self.nick, f'{channel} names failed: {e!r}', prefix=SERVER)
       participants = []
+
     for user in participants:
       if user.is_self:
         continue
-      member = await session.resolve_peer_record(user)
+      member = await self.factory.session.resolve_peer_record(user)
       members[member.id] = member
-      if isinstance(user.participant, ADMIN_PARTICIPANTS):
+      if isinstance(user.participant, (
+          ChannelParticipantAdmin, ChannelParticipantCreator,
+          ChatParticipantAdmin, ChatParticipantCreator)):
         admins.add(member.id)
 
     # Voiced are those who wrote here within the presence timeout, as far as the buffer knows
     cutoff = datetime.now(timezone.utc) - timedelta(seconds=config.irc_presence_timeout)
-    last_active = {m.sender_id: m.date for m in self.factory.recent[peer.id]
-                   if m.sender_id and m.date > cutoff}
-    for member in await Peer.filter(id__in=[i for i in last_active if i not in members]):
+    active_peers = {
+      x.sender_id: x.date
+      for x in self.factory.recent[peer.id]
+      if x.sender_id and x.date > cutoff}
+
+    for member in await Peer.filter(id__in=[i for i in active_peers if i not in members]):
       members[member.id] = member
-    self.members[peer.id] = (channel, {i: (m, last_active.get(i)) for i, m in members.items()})
+
+    self.members[peer.id] = (channel, {i: (m, active_peers.get(i)) for i, m in members.items()})
 
     self.channels.add(channel.lower())
     self.send('JOIN', channel, prefix=self.hostmask)
-    if topic:
-      self.reply(irc_protocol.RPL_TOPIC, channel, topic)
+    self.reply(irc_protocol.RPL_TOPIC, channel, topic)
+
     names = [self.nick] + [
-      ('@' if i in admins else '+' if i in last_active else '') + member.alias
-      for i, member in members.items()]
+      ('@' if i in admins else '+' if i in active_peers else '') + x.alias
+      for i, x in members.items()]
     for names_line in iter_text_lines(names, 400):
       self.reply(irc_protocol.RPL_NAMREPLY, '=', channel, names_line)
+
     self.reply(irc_protocol.RPL_ENDOFNAMES, channel, 'End of NAMES')
 
   def part(self, channel):
@@ -168,12 +181,17 @@ class IRCConnection(LineOnlyReceiver):
     tags = None
     if 'server-time' in self.caps:
       tags = {'time': date.strftime('%Y-%m-%dT%H:%M:%S.000Z')}
+
     rem_lines = 510 - len(f':{prefix} PRIVMSG {target} :'.encode())
     if action:
-      rem_lines -= len('\x01ACTION \x01')
+      rem_lines -= 9 # extra bytes needed for "action"
+
     for line in format_multiline_msg(text, rem_lines):
-      self.send('PRIVMSG', target, f'\x01ACTION {line}\x01' if action else line,
-                prefix=prefix, tags=tags)
+      self.send(
+        'PRIVMSG', target,
+        f'\x01ACTION {line}\x01' if action else line,
+        prefix=prefix,
+        tags=tags)
 
   def relay_message(self, peer, sender, text, date):
     ''' Relay a Telegram message into its query or channel; sender is None for own messages,
