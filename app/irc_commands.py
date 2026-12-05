@@ -37,6 +37,7 @@ HELP = [
   '  end a line with | to keep typing, the next line starts on a new line',
   '  type a lone . to send what you have, or just finish with a normal line',
   '  start with "foo: " to mention foo as "@foo, ", "foo:: " keeps it as plain text',
+  '  @foo anywhere in the text mentions foo too',
   '',
   'Reading what comes in:',
   '  | text is the same message continuing on a new line',

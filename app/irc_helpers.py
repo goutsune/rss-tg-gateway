@@ -16,6 +16,7 @@ from util import to_alpha
 
 SERVER = 'telegram'
 LEADING_MENTION = re.compile(r'([^\s:]+)(::?) ')
+INLINE_MENTION = re.compile(r'(?<!\S)@([A-Za-z_\[\]\\^{}|][A-Za-z0-9_\-\[\]\\^{}|]*)')
 
 RecentMessage = namedtuple('RecentMessage', 'id sender_id text date')
 
@@ -65,23 +66,34 @@ async def find_peer(name):
     alias__iexact=chat_alias, kind__in=(PeerKind.CHAT, PeerKind.CHANNEL))
 
 
-async def outgoing_mention(client, text):
-  match = LEADING_MENTION.match(text)
-  if not match:
-    return text, None
-  rest = text[match.end(2):]
-  if match[2] == '::':
-    return f'{match[1]}:{rest}', None
-  peer = await find_peer(match[1])
-  if not peer:
-    return text, None
-  if peer.username:
-    return f'@{peer.username},{rest}', None
+async def outgoing_mentions(client, text):
+  ''' A leading "foo: " becomes "@foo," and every @alias of a known user becomes @username, or
+  their display name with a mention entity when they have none. "foo:: " sends "foo: "
+  '''
+  if match := LEADING_MENTION.match(text):
+    rest = text[match.end(2):]
+    if match[2] == '::':
+      text = f'{match[1]}:{rest}'
+    elif await find_peer(match[1]):
+      text = f'@{match[1]},{rest}'
 
-  name = ' '.join(filter(None, (peer.first_name, peer.last_name)))
-  user = utils.get_input_user(await client.get_input_entity(peer.telegram_peer))
-  mention = InputMessageEntityMentionName(0, len(name.encode('utf-16-le')) // 2, user)
-  return f'{name},{rest}', [mention]
+  output, entities, position = '', [], 0
+  for match in INLINE_MENTION.finditer(text):
+    peer = await find_peer(match[1])
+    if not peer:
+      continue
+    output += text[position:match.start()]
+    if peer.username:
+      output += f'@{peer.username}'
+    else:
+      name = ' '.join(filter(None, (peer.first_name, peer.last_name)))
+      user = utils.get_input_user(await client.get_input_entity(peer.telegram_peer))
+      offset = len(output.encode('utf-16-le')) // 2
+      entities.append(
+        InputMessageEntityMentionName(offset, len(name.encode('utf-16-le')) // 2, user))
+      output += name
+    position = match.end()
+  return output + text[position:], entities or None
 
 
 async def incoming_mentions(session, message):

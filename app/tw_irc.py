@@ -28,7 +28,7 @@ from irc_helpers import (
   render_media,
   render_reply,
   find_peer, incoming_mentions, irc_name,
-  iter_text_lines, outgoing_mention, peer_hostmask)
+  iter_text_lines, outgoing_mentions, peer_hostmask)
 
 from models import Peer, PeerKind
 
@@ -383,7 +383,7 @@ class IRCConnection(LineOnlyReceiver):
     if peer.kind == PeerKind.FORUM and reply_to is None:
       reply_to = peer.forum_id
     client = self.factory.session.client
-    text, entities = await outgoing_mention(client, text)
+    text, entities = await outgoing_mentions(client, text)
     telegram_peer = peer.telegram_peer
     message = await client.send_message(
       telegram_peer, text, parse_mode=None, formatting_entities=entities, reply_to=reply_to)
