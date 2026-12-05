@@ -36,7 +36,7 @@ from models import Peer, PeerKind
 class IRCConnection(LineOnlyReceiver):
   delimiter = b'\n'
   MAX_LENGTH = config.irc_max_line_length
-  CAPABILITIES = ('echo-message', 'server-time')
+  CAPABILITIES = ('echo-message', 'server-time', 'znc.in/self-message')
 
   # #################### LineOnlyReceiver / Protocol overrides
   def connectionMade(self):
@@ -195,7 +195,8 @@ class IRCConnection(LineOnlyReceiver):
 
   def relay_message(self, peer, sender, text, date):
     ''' Relay a Telegram message into its query or channel; sender is None for own messages,
-    which a query can only show with echo-message, otherwise as *me: from the peer
+    which a query can only show with echo-message or znc.in/self-message, otherwise as *me: from
+    the peer
     '''
     if peer.kind != PeerKind.USER:
       if sender:
@@ -204,7 +205,7 @@ class IRCConnection(LineOnlyReceiver):
       self.relay(prefix, irc_name(peer), text, date)
     elif sender:
       self.relay(peer_hostmask(sender), self.nick, text, date)
-    elif 'echo-message' in self.caps:
+    elif self.caps & {'echo-message', 'znc.in/self-message'}:
       self.relay(self.hostmask, peer.alias, text, date)
     else:
       self.relay(peer_hostmask(peer), self.nick, f'*me: {text}', date)
