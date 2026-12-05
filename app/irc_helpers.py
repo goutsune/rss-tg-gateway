@@ -196,8 +196,9 @@ def format_multiline_msg(text, rem_lines):
 
 
 def format_line_edit(old, new):
-  ''' %s/old/new/ for one changed run of words up to irc_edit_length, whole line otherwise. Pure
-  inserts and deletes take the neighbouring word along, so the old part is never empty
+  ''' %s/old/new/ for one changed run of words up to irc_edit_length, %- old and %+ new lines
+  otherwise. Pure inserts and deletes take the neighbouring word along, so the old part is never
+  empty
   '''
   old_words, new_words = old.split(' '), new.split(' ')
   changes = [op for op in SequenceMatcher(None, old_words, new_words).get_opcodes()
@@ -211,19 +212,19 @@ def format_line_edit(old, new):
         i2, j2 = i2 + 1, j2 + 1
     before, after = ' '.join(old_words[i1:i2]), ' '.join(new_words[j1:j2])
     if max(len(before), len(after)) <= config.irc_edit_length:
-      return f'%s/{before}/{after}/'
-  return f'% {new}'
+      return [f'%s/{before}/{after}/']
+  return [f'%- {old}', f'%+ {new}']
 
 
 def format_edit(old, new):
-  ''' Lines announcing an edit: one line changed -> format_line_edit, more lines changed or added
-  -> each of them as %| line, unknown old text -> the whole new text. Removed lines are not shown
+  ''' Lines announcing an edit: one line changed -> format_line_edit, more lines changed, added or
+  removed -> %|- old and %|+ new lines, unknown old text -> the whole new text as + lines
   '''
   new_lines = new.split('\n')
   if old is None:
     if len(new_lines) == 1:
-      return [f'% {new}']
-    return [f'%| {line}' for line in new_lines]
+      return [f'%+ {new}']
+    return [f'%|+ {line}' for line in new_lines]
 
   old_lines = old.split('\n')
   changes = [op for op in SequenceMatcher(None, old_lines, new_lines).get_opcodes()
@@ -231,8 +232,10 @@ def format_edit(old, new):
   if len(changes) == 1 and changes[0][0] == 'replace':
     _, i1, i2, j1, j2 = changes[0]
     if i2 - i1 == 1 and j2 - j1 == 1:
-      return [format_line_edit(old_lines[i1], new_lines[j1])]
-  return [f'%| {line}' for _, _, _, j1, j2 in changes for line in new_lines[j1:j2]]
+      return format_line_edit(old_lines[i1], new_lines[j1])
+  return [line for _, i1, i2, j1, j2 in changes
+          for line in [f'%|- {old_line}' for old_line in old_lines[i1:i2]] +
+                      [f'%|+ {new_line}' for new_line in new_lines[j1:j2]]]
 
 
 def iter_text_lines(words, limit):

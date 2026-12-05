@@ -50,7 +50,7 @@ HELP = [
   '  *me: text in a private chat is something you sent from another Telegram app',
   '  | [text] under a message with a link is what the linked page says about itself',
   '  %s/old/new/ means they edited old into new in their message',
-  '  % text is their edited line in full, %| text one changed line of a longer message',
+  '  %- old and %+ new show their edited line in full, %|- and %|+ lines of a longer message',
 ]
 
 
