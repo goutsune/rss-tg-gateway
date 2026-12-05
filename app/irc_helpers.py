@@ -138,8 +138,9 @@ async def render_forward(session, message, text):
 
 
 async def render_reply(session, message, recent, text, own_nick):
-  ''' alias: text for replies to one of the last irc_near_reply_distance messages or to the
-  author's latest one, alias: > quote | text otherwise
+  ''' alias: text for replies to the author's latest message, > quote | text for one of the last
+  irc_near_reply_distance messages when the author wrote again since, alias: > quote | text
+  otherwise
   '''
   reply_to = message.reply_to
   if isinstance(reply_to, MessageReplyStoryHeader):
@@ -155,8 +156,8 @@ async def render_reply(session, message, recent, text, own_nick):
     author = (await Peer.get(id=replied.sender_id)).alias if replied.sender_id else own_nick
     quote = replied.text
     later = [m for m in recent if replied.id < m.id < message.id]
-    is_near = len(later) < config.irc_near_reply_distance or \
-      all(m.sender_id != replied.sender_id for m in later)
+    is_latest = all(m.sender_id != replied.sender_id for m in later)
+    is_close = len(later) < config.irc_near_reply_distance
   else:
     replied_message = await message.get_reply_message()
     if not replied_message:
@@ -167,18 +168,18 @@ async def render_reply(session, message, recent, text, own_nick):
       sender = replied_message.from_id or replied_message.peer_id
       author = (await session.resolve_peer_record(sender)).alias
     quote = replied_message.message or ''
-    is_near = False
+    is_latest = is_close = False
 
   if reply_to.quote_text:
     return '{}: > {} | {}'.format(author, ' '.join(reply_to.quote_text.split()), text)
-  if is_near:
+  if is_latest:
     return f'{author}: {text}'
   quote = ' '.join(quote.split())
   if index is None and any(c.isalnum() for c in quote):
     return f'{author}: > {quote} | {text}'
   quote = truncate_on_word(quote or f'[{to_alpha(message.reply_to_msg_id)}]',
                            config.irc_quote_length)
-  return f'{author}: > {quote} | {text}'
+  return f'> {quote} | {text}' if is_close else f'{author}: > {quote} | {text}'
 
 
 def format_multiline_msg(text, rem_lines):
