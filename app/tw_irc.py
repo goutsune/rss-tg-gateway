@@ -447,6 +447,20 @@ class TelegramIRCFactory(ServerFactory):
       self.last_seen[sender.id] = max(message.date, self.last_seen.get(sender.id, message.date))
     return rendered
 
+  async def resolve_sender(self, message):
+    if message.from_id:
+      return await self.session.resolve_peer_record(message.from_id)
+    chat = await self.session.resolve_peer_record(message.peer_id)
+    log.msg(f'Message without sender in {irc_name(chat)}: {message.stringify()}')
+
+    # Tell that to IRC client as well
+    if self.active:
+      self.active.send(
+        'NOTICE', self.active.nick,
+        f'Message {message.id} in {irc_name(chat)} has no sender',
+        prefix=SERVER)
+    return chat
+
   # #################### Telegram events
   async def on_private_message(self, event):
     peer = await self.session.resolve_peer_record(event.message.peer_id)
@@ -457,7 +471,7 @@ class TelegramIRCFactory(ServerFactory):
 
   async def on_chat_message(self, event):
     peer = await self.session.resolve_message_peer_record(event.message)
-    sender = None if event.out else await self.session.resolve_peer_record(event.message.from_id)
+    sender = None if event.out else await self.resolve_sender(event.message)
     text = await self.render_message(event.message, peer, sender)
     connection = self.active
     if not connection:
@@ -486,7 +500,7 @@ class TelegramIRCFactory(ServerFactory):
     if peer.kind == PeerKind.USER:
       sender = peer
     elif irc_name(peer).lower() in connection.channels:
-      sender = await self.session.resolve_peer_record(event.message.from_id)
+      sender = await self.resolve_sender(event.message)
     else:
       return
     for line in format_edit(old, text):
@@ -503,7 +517,7 @@ class TelegramIRCFactory(ServerFactory):
 
     if event.new_pin:
       pinned = await event.get_pinned_message()
-      pinner = await self.session.resolve_peer_record(event.action_message.from_id)
+      pinner = await self.resolve_sender(event.action_message)
       body = ' '.join(render_media(pinned, pinned.message or '').split())
       connection.relay(peer_hostmask(pinner), irc_name(peer), f'Pinned: {body}',
                        event.action_message.date, action=True)
